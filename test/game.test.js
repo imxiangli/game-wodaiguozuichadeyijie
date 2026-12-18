@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, action, step, context, mult, free, inSmoke } from '../src/game.js'
+import { createGame, action, step, context, mult, free, inSmoke, suspicious } from '../src/game.js'
 import { between, post } from '../src/layout.js'
 
 function advance(s, n) {
@@ -43,6 +43,20 @@ test('one to seven students in either arena, and twenty classmates', () => {
       assert.equal(s.goal, goal)
       assert.equal(new Set(s.players.slice(1).map((p) => p.home)).size, count + 20)
     }
+})
+test('teacher can catch at extended range late in the stun window', () => {
+  const g = createGame({ count: 1 }, [0, 1])
+  const [t, student] = g.players
+  strike(g, 1)
+  assert.ok(t.chalk > 0)
+  advance(g, 1.1)
+  assert.equal(t.chalk, 0)
+  advance(g, 1.4)
+  t.z = student.z + 3.4
+  assert.notEqual(context(g, t)?.kind, 'catch')
+  t.z = student.z + 3.3
+  act(g, 0, 'interact')
+  assert.equal(t.carry, 1)
 })
 test('teacher wins by capture', () => {
   const g = createGame({ count: 1 })
@@ -135,4 +149,25 @@ test('solo players can finish against bots', () => {
   act(a, 1, 'use')
   advance(a, 3)
   assert.ok(a.score >= 2)
+})
+
+test('teacher spots distant item use, tracks it and catches before stun expires', () => {
+  const g = createGame({ count: 1, field: true }, [1])
+  const [t, p] = g.players
+  Object.assign(t, { x: 0, z: 0, yaw: 0 })
+  Object.assign(p, { x: 11, z: 5, held: 'phone', using: true })
+  advance(g, 0.5)
+  assert.ok(suspicious(g, p))
+  advance(g, 3.2)
+  assert.equal(t.carry, 1)
+})
+test('smoke prevents passive detection', () => {
+  const g = createGame({ count: 1 }, [0, 1])
+  const [t, p] = g.players
+  t.yaw = between(t, p)
+  Object.assign(p, { held: 'phone', using: true })
+  g.effects.push({ type: 'cloud', x: p.x, z: p.z, start: 0, life: 20 })
+  advance(g, 1)
+  assert.equal(p.risk, 0)
+  assert.ok(!suspicious(g, p))
 })

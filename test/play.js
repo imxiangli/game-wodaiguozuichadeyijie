@@ -62,7 +62,9 @@ async function play(touch = false) {
       await page.mouse.up()
       await shot('score')
       assert.doesNotMatch(await page.locator('#points').textContent(), /捣蛋 0\//)
-      await click('back')
+      // The teacher can stun the player before the score screenshot completes.
+      if (await page.locator('[data-id="back"]').isVisible()) await page.keyboard.press('q')
+      else assert.match(await page.locator('#hint').textContent(), /眩晕|抓住|罚站/)
       await click('menu')
       await shot('menu')
       await click('map2')

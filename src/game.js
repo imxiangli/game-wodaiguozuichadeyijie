@@ -1,5 +1,8 @@
 // The same deterministic rules run locally and on the room host.
 import { desks, seat, dist, between, wrap, clamp, spawn, post, defaultOptions, items } from './layout.js'
+const catchRange = 3.35
+const openingTime = 3
+const suspicion = 0.45
 const thresholds = [0, 10, 25, 50, 80, 120, 150, 200],
   drain = [0, 1.9, 1.8, 1.7, 1.6, 1.4, 1.2, 1]
 const order = [
@@ -199,7 +202,7 @@ export function context(s, p) {
       const spot = choose(spots, t, 100)
       return { kind: 'post', label: '罚站', target: spot.i, point: spot, far: dist(spot, t) > 2 }
     }
-    const hit = choose(s.players.slice(1), p, 2.47, (a) => a.stun > 0 && a.jail < 0)
+    const hit = choose(s.players.slice(1), p, catchRange, (a) => a.stun > 0 && a.jail < 0)
     if (hit) return { kind: 'catch', label: '抓住', target: hit.id }
     if (!field && p.z > 4.28 && Math.abs(p.x) < 4.2 && p.stamina < 99.95)
       return { kind: 'write', label: '写板书', hold: true }
@@ -349,7 +352,7 @@ function shoot(s, t, cmd) {
     return
   }
   t.stamina -= cost
-  t[cmd.type] = special ? 30 : 1.5
+  t[cmd.type] = special ? 25 : 1.25
   const target = s.players[cmd.target]
   const valid =
     target &&
@@ -429,7 +432,7 @@ export function action(s, id, cmd) {
     case 'scan':
       if (!id && s.power > 0 && !s.scan) {
         s.power--
-        s.scan = 8
+        s.scan = 12
         report(s, '正在侦查可疑动作', 0, 'bell')
       }
       break
@@ -448,7 +451,7 @@ function hit(s, f) {
   }
   for (const a of s.players.slice(1)) {
     if ((a === p || (f.type === 'eraser' && dist(a, p) < 1.2)) && !a.carried && a.jail < 0) {
-      a.stun = 2.5
+      a.stun = 3
       a.risk = 0
       clear(a)
       a.low = false
@@ -489,7 +492,7 @@ function control(s, p, cmd, dt) {
   const n = Math.max(1, Math.hypot(cmd.dx, cmd.dz))
   p.moving = Math.hypot(cmd.dx, cmd.dz) > 0.05
   p.running = !p.id && cmd.run && p.stamina > 0 && p.moving
-  const speed = (dt * (p.low ? 1.35 : p.running ? 6 : p.carry >= 0 ? 2.66 : 3.37)) / n
+  const speed = (dt * (p.low ? 1.35 : p.running ? 6.9 : p.carry >= 0 ? 3.2 : 3.37)) / n
   const sn = Math.sin(p.yaw),
     cs = Math.cos(p.yaw)
   walk(s, p, (cmd.dz * sn - cmd.dx * cs) * speed, (cmd.dz * cs + cmd.dx * sn) * speed)
@@ -562,9 +565,12 @@ function studentAI(s, p, dt) {
     p.next = s.time + 7.5 + ((p.id * 1.77 + p.step * 4.17) % 6)
   } else if (!field) p.yaw = 0.05 * Math.sin(s.time * 1.54 + p.id) + (s.time > p.next - 1 ? 0.49 : 0)
 }
+export function suspicious(s, p) {
+  return p.risk >= suspicion && (p.held || p.drawer) && !inSmoke(s, s.players[0], p)
+}
 function teacherAI(s, t, dt) {
   const field = s.opts.field
-  if (!field && s.time < 7 && t.carry < 0) {
+  if (!field && s.time < openingTime && t.carry < 0) {
     if (approach(s, t, { x: -1.93, z: 5.8 }, dt, 1.45)) {
       t.yaw = 0
       t.active = true
@@ -573,14 +579,14 @@ function teacherAI(s, t, dt) {
   }
   if (t.carry >= 0) {
     const ctx = context(s, t)
-    if (ctx.far) approach(s, t, ctx.point, dt, 3.46)
+    if (ctx.far) approach(s, t, ctx.point, dt, 4.2)
     else interact(s, t)
     return
   }
   const stunned = choose(free(s), t, 18, (a) => a.stun > 0)
-  if (stunned) {
-    if (dist(stunned, t) < 2.42) interact(s, t)
-    else approach(s, t, stunned, dt, 4.5)
+  if (stunned && t.stamina >= 1) {
+    if (dist(stunned, t) <= catchRange) interact(s, t)
+    else approach(s, t, stunned, dt, 6.2)
     return
   }
   if (t.stamina < 20 || t.active) {
@@ -593,12 +599,16 @@ function teacherAI(s, t, dt) {
     return
   }
   const target = free(s)
-    .filter((p) => p.risk >= 1.46)
+    .filter((p) => p.risk >= suspicion && !inSmoke(s, t, p))
     .sort((a, b) => b.risk - a.risk)[0]
-  if (target && t.chalk === 0) {
+  if (target && target.risk >= 1.15 && t.chalk === 0) {
     t.yaw = between(t, target)
     shoot(s, t, { type: 'chalk', target: target.id })
     target.risk = 0.28
+    return
+  }
+  if (target && suspicious(s, target)) {
+    t.yaw = between(t, target)
     return
   }
   const route = field
@@ -694,8 +704,8 @@ function manageState(s, p, dt) {
           : p.emoteTime > 0
             ? 0.4
             : 0
-  const seen = (!t.bot || s.time > 7) && !t.writing && within(t, p, 10, 1.01) && !inSmoke(s, t, p)
-  p.risk = clamp(p.risk + dt * (seen && risky ? 0.77 * risky * (dist(t, p) < 2 ? 1.51 : 1) : -1.35), 0, 1.54)
+  const seen = (!t.bot || s.opts.field || s.time >= openingTime) && !t.writing && within(t, p, 14, 1.28) && !inSmoke(s, t, p)
+  p.risk = clamp(p.risk + dt * (seen && risky ? 1.18 * risky * (dist(t, p) < 3 ? 1.51 : 1) : -1.35), 0, 1.54)
   useItem(s, p, dt)
 }
 export function step(s, inputs, dt) {

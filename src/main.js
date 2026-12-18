@@ -1,5 +1,5 @@
 import { makeView } from './view.js'
-import { createGame, action, step, students, context, free, inSmoke } from './game.js'
+import { createGame, action, step, students, context, free, inSmoke, suspicious } from './game.js'
 import { clamp, wrap, dist, between, items, desks, defaultOptions } from './layout.js'
 import { icon, button } from './icons.js'
 import { sounds } from './sound.js'
@@ -203,7 +203,7 @@ function panel(page) {
     html =
       '<p>一名老师面对 1～7 名捣蛋学生和 20 名普通同学。学生合力攒满捣蛋值即胜。老师让全员罚站，或坚持到下课时捣蛋值还没满，就能获胜。</p>' +
       '<h2>老师</h2><p>观察谁在偷吃或玩手机，直接点那位学生，或对准后丢粉笔。右键用黑板擦。命中后靠近按 E 抓住，带到教室后排的木柱按 E 罚站。认错人扣 40 体力。</p>' +
-      '<p>按住 Shift 奔跑。到前排黑板附近按住 E 写板书恢复体力。操场上到起点一侧的红色跑道休息。每达到四分之一目标可侦查一次。夜间按 F 开关手电。</p>' +
+      '<p>按住 Shift 奔跑。到前排黑板附近按住 E 写板书恢复体力。操场上到起点一侧的红色跑道休息。持续观察会标出可疑学生。每达到四分之一目标可侦查 12 秒。夜间按 F 开关手电。</p>' +
       '<h2>学生</h2><p>按 E 拉抽屉，点物品或按 1、2、3 选取。按住使用键或鼠标左键捣蛋，Q 收好。老师朝你看时要小心。空格起身或跳跃，Ctrl 趴下，靠近空座按 E 坐下，靠近罚站队友按住 E 营救。G 发表情。</p>' +
       '<h2>通用操作</h2><p>拖动画面或按方向键转头。WASD 或摇杆移动。按 Esc 打开菜单。单人对局可用右上角按钮换阵营，换阵营会重新开局。</p>' +
       footer(btn('menu', '返回菜单'), btn('resume', '继续上课', 'gold'))
@@ -525,7 +525,7 @@ function hud() {
   for (const a of s.players) {
     if (a.emoteTime > 0) marker(a, a.emoji)
     if (!id && a.stun > 0) marker(a, '★ ' + a.stun.toFixed(1))
-    if (!id && s.scan > 0 && a.held) marker(a, '可疑！')
+    else if (!id && ((s.scan > 0 && a.held) || suspicious(s, a))) marker(a, '可疑！')
     if (id && a.jail >= 0 && a !== p) marker(a, '营救')
   }
   if ($('marks').innerHTML !== marks) $('marks').innerHTML = marks
